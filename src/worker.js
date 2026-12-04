@@ -7,7 +7,8 @@ function cleanData(d,old){d=d&&typeof d==='object'?d:{};const o=old||{};const r=
  fin:typeof d.fin==='string'&&/^[a-z]{2,12}$/.test(d.fin)?d.fin:'random',
  pm:typeof d.pm==='string'&&/^[a-z0-9]{2,16}$/.test(d.pm)?d.pm:'random',
  ru:d.ru==='tags5'?'tags5':'time',du:[60,90,120,180].includes(+d.du)?+d.du:90,
- stats:o.stats||{games:0,wins:0,losses:0,tags:0}};return r}
+ stats:o.stats||{games:0,wins:0,losses:0,tags:0},
+ prog:typeof d.prog==='string'&&d.prog.length<3000?d.prog:(o.prog||'')};return r}
 async function hashPw(pw,salt){const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(pw),'PBKDF2',false,['deriveBits']);const b=await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:new TextEncoder().encode(salt),iterations:60000},k,256);return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
 const J=(o,s=200)=>new Response(JSON.stringify(o),{status:s,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store'}});
 export class Accounts{
@@ -81,6 +82,7 @@ export default {
   async fetch(req,env){const u=new URL(req.url);
     if(u.pathname==='/ws/match')return env.LOBBY.get(env.LOBBY.idFromName('lobby')).fetch(req);
     if(u.pathname.startsWith('/api/'))return env.ACCOUNTS.get(env.ACCOUNTS.idFromName('accounts')).fetch(req);
+    if(u.pathname==='/og.png'){const r=await fetch(SRC.replace('index.html','og.png'),{cf:{cacheTtl:3600}});return new Response(r.body,{status:r.status,headers:{'content-type':'image/png','cache-control':'public, max-age=3600'}})}
     if(u.pathname!=='/'&&u.pathname!=='/index.html')return Response.redirect(u.origin+'/',302);
     const h=await page(env);
     if(!h)return new Response('Le jeu se charge… réessaie dans un instant.',{status:503,headers:{'content-type':'text/plain; charset=utf-8'}});
