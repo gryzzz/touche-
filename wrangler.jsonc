@@ -2,7 +2,6 @@
   "name": "touche",
   "main": "src/worker.js",
   "compatibility_date": "2026-11-01",
-  "assets": { "directory": "./public", "binding": "ASSETS" },
-  "durable_objects": { "bindings": [{ "name": "LOBBY", "class_name": "Lobby" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Lobby"] }]
+  "durable_objects": { "bindings": [{ "name": "LOBBY", "class_name": "Lobby" }, { "name": "ACCOUNTS", "class_name": "Accounts" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Lobby"] }, { "tag": "v2", "new_sqlite_classes": ["Accounts"] }]
 }
