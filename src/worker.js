@@ -15,11 +15,13 @@ export class Accounts{
  constructor(state,env){this.state=state;this.env=env||{};this.sql=state.storage.sql;
   this.sql.exec("CREATE TABLE IF NOT EXISTS users(k TEXT PRIMARY KEY,name TEXT,salt TEXT,hash TEXT,data TEXT,created INTEGER)");
   this.sql.exec("CREATE TABLE IF NOT EXISTS sess(t TEXT PRIMARY KEY,k TEXT,created INTEGER)");
-  this.sql.exec("CREATE TABLE IF NOT EXISTS fails(k TEXT PRIMARY KEY,n INTEGER,ts INTEGER)")}
+  this.sql.exec("CREATE TABLE IF NOT EXISTS fails(k TEXT PRIMARY KEY,n INTEGER,ts INTEGER)");
+  try{this.sql.exec("ALTER TABLE users ADD COLUMN adm INTEGER DEFAULT 0")}catch(e){}
+  if(!this.sql.exec("SELECT k FROM users WHERE adm=1").toArray().length)for(const n of String(this.env.ADMINS||'').toLowerCase().split(',').map(s=>s.trim()).filter(Boolean))this.sql.exec("UPDATE users SET adm=1 WHERE k=?",n)}
  one(q,...a){const r=this.sql.exec(q,...a).toArray();return r[0]||null}
  user(req){const t=(req.headers.get('Authorization')||'').replace(/^Bearer /,'');if(!t||t.length>80)return null;const s=this.one("SELECT k FROM sess WHERE t=?",t);if(!s)return null;const u=this.one("SELECT * FROM users WHERE k=?",s.k);return u?{...u,t}:null}
- isAdmin(k){return String(this.env.ADMINS||'').toLowerCase().split(',').map(s=>s.trim()).filter(Boolean).includes(k)}
- out(u){return{name:u.name,data:JSON.parse(u.data),admin:this.isAdmin(u.k)}}
+ isAdmin(u){if(!u)return false;if(u.adm==1)return true;if(!this.one("SELECT k FROM users WHERE adm=1")&&String(this.env.ADMINS||'').toLowerCase().split(',').map(s=>s.trim()).filter(Boolean).includes(u.k)){this.sql.exec("UPDATE users SET adm=1 WHERE k=?",u.k);u.adm=1;return true}return false}
+ out(u){return{name:u.name,data:JSON.parse(u.data),admin:this.isAdmin(u)}}
  session(k){const t=crypto.randomUUID()+crypto.randomUUID().slice(0,8);this.sql.exec("INSERT INTO sess(t,k,created) VALUES(?,?,?)",t,k,Date.now());return t}
  async fetch(req){const u=new URL(req.url),p=u.pathname.replace(/^\/api/,''),m=req.method;
   let b={};if(m==='POST'||m==='PUT'){const tx=await req.text();if(tx.length>6000)return J({err:'Trop long.'},413);try{b=JSON.parse(tx||'{}')}catch(e){return J({err:'Requête invalide.'},400)}}
@@ -42,12 +44,12 @@ export class Accounts{
    if(b.name&&String(b.name).trim()!==me.name){const nn=String(b.name).trim().replace(/\s+/g,' ');if(!/^[\p{L}\p{N}_\- ]{3,14}$/u.test(nn))return J({err:'Pseudo : 3 à 14 lettres, chiffres, espaces, - ou _.'},400);
     const nk=nn.toLowerCase();if(nk!==k&&this.one("SELECT k FROM users WHERE k=?",nk))return J({err:'Ce pseudo est déjà pris.'},409);
     this.sql.exec("UPDATE users SET k=?,name=? WHERE k=?",nk,nn,k);this.sql.exec("UPDATE sess SET k=? WHERE k=?",nk,k);k=nk;name=nn}
-   this.sql.exec("UPDATE users SET data=? WHERE k=?",JSON.stringify(data),k);return J({name,data})}
+   this.sql.exec("UPDATE users SET data=? WHERE k=?",JSON.stringify(data),k);return J({name,data,admin:this.isAdmin(me)})}
   if(p==='/stats'&&m==='POST'){const d=JSON.parse(me.data);d.stats=d.stats||{games:0,wins:0,losses:0,tags:0};d.stats.games++;if(b.r==='win')d.stats.wins++;else d.stats.losses++;d.stats.tags+=Math.max(0,Math.min(60,b.tags|0));this.sql.exec("UPDATE users SET data=? WHERE k=?",JSON.stringify(d),me.k);return J({data:d})}
-  if(p.startsWith('/admin/')){if(!this.isAdmin(me.k))return J({err:'Réservé à l\'admin.'},403);
+  if(p.startsWith('/admin/')){if(!this.isAdmin(me))return J({err:'Réservé à l\'admin.'},403);
    let lob={};try{lob=JSON.parse(req.headers.get('X-Lobby')||'{}')}catch(e){}
-   if(p==='/admin/overview'&&m==='GET'){const rows=this.sql.exec("SELECT k,name,data,created FROM users ORDER BY created DESC").toArray();const now=Date.now();let g=0,tg=0;
-    const users=rows.map(r=>{const d=JSON.parse(r.data),s=d.stats||{};g+=s.games|0;tg+=s.tags|0;return{k:r.k,name:r.name,col:d.col,created:r.created,games:s.games|0,wins:s.wins|0,losses:s.losses|0,tags:s.tags|0,admin:this.isAdmin(r.k)}});
+   if(p==='/admin/overview'&&m==='GET'){const rows=this.sql.exec("SELECT k,name,data,created,adm FROM users ORDER BY created DESC").toArray();const now=Date.now();let g=0,tg=0;
+    const users=rows.map(r=>{const d=JSON.parse(r.data),s=d.stats||{};g+=s.games|0;tg+=s.tags|0;return{k:r.k,name:r.name,col:d.col,created:r.created,games:s.games|0,wins:s.wins|0,losses:s.losses|0,tags:s.tags|0,admin:r.adm==1}});
     const ses=this.sql.exec("SELECT COUNT(*) AS n FROM sess").toArray()[0].n;
     return J({lobby:lob,accounts:rows.length,new24:rows.filter(r=>now-r.created<864e5).length,new7:rows.filter(r=>now-r.created<7*864e5).length,games:g,tags:tg,sessions:ses,users})}
    if(p==='/admin/user'&&m==='POST'){const k=String(b.k||'').toLowerCase();const u=this.one("SELECT * FROM users WHERE k=?",k);if(!u)return J({err:'Compte introuvable.'},404);
