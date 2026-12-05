@@ -12,13 +12,14 @@ function cleanData(d,old){d=d&&typeof d==='object'?d:{};const o=old||{};const r=
 async function hashPw(pw,salt){const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(pw),'PBKDF2',false,['deriveBits']);const b=await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:new TextEncoder().encode(salt),iterations:60000},k,256);return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
 const J=(o,s=200)=>new Response(JSON.stringify(o),{status:s,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store'}});
 export class Accounts{
- constructor(state){this.state=state;this.sql=state.storage.sql;
+ constructor(state,env){this.state=state;this.env=env||{};this.sql=state.storage.sql;
   this.sql.exec("CREATE TABLE IF NOT EXISTS users(k TEXT PRIMARY KEY,name TEXT,salt TEXT,hash TEXT,data TEXT,created INTEGER)");
   this.sql.exec("CREATE TABLE IF NOT EXISTS sess(t TEXT PRIMARY KEY,k TEXT,created INTEGER)");
   this.sql.exec("CREATE TABLE IF NOT EXISTS fails(k TEXT PRIMARY KEY,n INTEGER,ts INTEGER)")}
  one(q,...a){const r=this.sql.exec(q,...a).toArray();return r[0]||null}
  user(req){const t=(req.headers.get('Authorization')||'').replace(/^Bearer /,'');if(!t||t.length>80)return null;const s=this.one("SELECT k FROM sess WHERE t=?",t);if(!s)return null;const u=this.one("SELECT * FROM users WHERE k=?",s.k);return u?{...u,t}:null}
- out(u){return{name:u.name,data:JSON.parse(u.data)}}
+ isAdmin(k){return String(this.env.ADMINS||'').toLowerCase().split(',').map(s=>s.trim()).filter(Boolean).includes(k)}
+ out(u){return{name:u.name,data:JSON.parse(u.data),admin:this.isAdmin(u.k)}}
  session(k){const t=crypto.randomUUID()+crypto.randomUUID().slice(0,8);this.sql.exec("INSERT INTO sess(t,k,created) VALUES(?,?,?)",t,k,Date.now());return t}
  async fetch(req){const u=new URL(req.url),p=u.pathname.replace(/^\/api/,''),m=req.method;
   let b={};if(m==='POST'||m==='PUT'){const tx=await req.text();if(tx.length>6000)return J({err:'Trop long.'},413);try{b=JSON.parse(tx||'{}')}catch(e){return J({err:'Requête invalide.'},400)}}
@@ -43,6 +44,18 @@ export class Accounts{
     this.sql.exec("UPDATE users SET k=?,name=? WHERE k=?",nk,nn,k);this.sql.exec("UPDATE sess SET k=? WHERE k=?",nk,k);k=nk;name=nn}
    this.sql.exec("UPDATE users SET data=? WHERE k=?",JSON.stringify(data),k);return J({name,data})}
   if(p==='/stats'&&m==='POST'){const d=JSON.parse(me.data);d.stats=d.stats||{games:0,wins:0,losses:0,tags:0};d.stats.games++;if(b.r==='win')d.stats.wins++;else d.stats.losses++;d.stats.tags+=Math.max(0,Math.min(60,b.tags|0));this.sql.exec("UPDATE users SET data=? WHERE k=?",JSON.stringify(d),me.k);return J({data:d})}
+  if(p.startsWith('/admin/')){if(!this.isAdmin(me.k))return J({err:'Réservé à l\'admin.'},403);
+   let lob={};try{lob=JSON.parse(req.headers.get('X-Lobby')||'{}')}catch(e){}
+   if(p==='/admin/overview'&&m==='GET'){const rows=this.sql.exec("SELECT k,name,data,created FROM users ORDER BY created DESC").toArray();const now=Date.now();let g=0,tg=0;
+    const users=rows.map(r=>{const d=JSON.parse(r.data),s=d.stats||{};g+=s.games|0;tg+=s.tags|0;return{k:r.k,name:r.name,col:d.col,created:r.created,games:s.games|0,wins:s.wins|0,losses:s.losses|0,tags:s.tags|0,admin:this.isAdmin(r.k)}});
+    const ses=this.sql.exec("SELECT COUNT(*) AS n FROM sess").toArray()[0].n;
+    return J({lobby:lob,accounts:rows.length,new24:rows.filter(r=>now-r.created<864e5).length,new7:rows.filter(r=>now-r.created<7*864e5).length,games:g,tags:tg,sessions:ses,users})}
+   if(p==='/admin/user'&&m==='POST'){const k=String(b.k||'').toLowerCase();const u=this.one("SELECT * FROM users WHERE k=?",k);if(!u)return J({err:'Compte introuvable.'},404);
+    if(b.act==='delete'){if(k===me.k)return J({err:'Tu ne peux pas supprimer ton propre compte ici.'},400);this.sql.exec("DELETE FROM users WHERE k=?",k);this.sql.exec("DELETE FROM sess WHERE k=?",k);return J({ok:true})}
+    if(b.act==='reset'||b.act==='setstats'){const d=JSON.parse(u.data);const s=b.act==='reset'?{games:0,wins:0,losses:0,tags:0}:{games:Math.max(0,b.stats.games|0),wins:Math.max(0,b.stats.wins|0),losses:Math.max(0,b.stats.losses|0),tags:Math.max(0,b.stats.tags|0)};d.stats=s;this.sql.exec("UPDATE users SET data=? WHERE k=?",JSON.stringify(d),k);return J({ok:true,stats:s})}
+    if(b.act==='logout'){this.sql.exec("DELETE FROM sess WHERE k=?",k);return J({ok:true})}
+    return J({err:'Action inconnue.'},400)}
+   return J({err:'Inconnu.'},404)}
   if(p==='/logout'&&m==='POST'){this.sql.exec("DELETE FROM sess WHERE t=?",me.t);return J({ok:true})}
   return J({err:'Inconnu.'},404)}
 }
@@ -55,6 +68,7 @@ export class Lobby {
   byId(id){return this.state.getWebSockets(id)[0]}
   count(ex){const all=this.state.getWebSockets().filter(w=>w!==ex&&this.info(w).id);for(const w of all)this.send(w,{t:'count',n:all.length})}
   async fetch(req){
+    if(new URL(req.url).pathname==='/stats'){const all=this.state.getWebSockets().map(w=>this.info(w)).filter(i=>i.id);const inM=all.filter(i=>i.partner).length;return new Response(JSON.stringify({online:all.length,waiting:all.length-inM,matches:Math.floor(inM/2),total:(await this.state.storage.get('mt'))||0}),{headers:{'content-type':'application/json'}})}
     if(req.headers.get('Upgrade')!=='websocket')return new Response('websocket attendu',{status:426});
     const [client,server]=Object.values(new WebSocketPair());
     const id=crypto.randomUUID().slice(0,12);
@@ -65,7 +79,7 @@ export class Lobby {
   pair(ws){const me=this.info(ws);const other=this.state.getWebSockets().find(w=>{if(w===ws)return false;const i=this.info(w);return i.id&&!i.partner});
     if(!other){this.send(ws,{t:'wait'});return}const o=this.info(other);
     this.set(other,{id:o.id,partner:me.id});this.set(ws,{id:me.id,partner:o.id});
-    this.send(other,{t:'match',role:'host'});this.send(ws,{t:'match',role:'guest'})}
+    this.send(other,{t:'match',role:'host'});this.send(ws,{t:'match',role:'guest'});this.state.storage.get('mt').then(n=>this.state.storage.put('mt',(n||0)+1))}
   webSocketMessage(ws,msg){if(typeof msg!=='string'||msg.length>4096)return;const p=this.info(ws).partner;if(!p)return;const w=this.byId(p);if(w){try{w.send(msg)}catch(e){}}}
   gone(ws){const me=this.info(ws);this.set(ws,{id:null,partner:null});
     if(me.partner){const w=this.byId(me.partner);if(w){const o=this.info(w);this.set(w,{id:o.id,partner:null});this.send(w,{t:'peers',n:1})}}this.count(ws)}
@@ -81,6 +95,7 @@ async function page(env){if(env.ASSETS)return env.ASSETS.fetch('http://x/index.h
 export default {
   async fetch(req,env){const u=new URL(req.url);
     if(u.pathname==='/ws/match')return env.LOBBY.get(env.LOBBY.idFromName('lobby')).fetch(req);
+    if(u.pathname.startsWith('/api/admin/')){let lob='{}';try{lob=await (await env.LOBBY.get(env.LOBBY.idFromName('lobby')).fetch('http://x/stats')).text()}catch(e){}const h=new Headers(req.headers);h.set('X-Lobby',lob);return env.ACCOUNTS.get(env.ACCOUNTS.idFromName('accounts')).fetch(new Request(req,{headers:h}))}
     if(u.pathname.startsWith('/api/'))return env.ACCOUNTS.get(env.ACCOUNTS.idFromName('accounts')).fetch(req);
     if(u.pathname==='/og.png'){const r=await fetch(SRC.replace('index.html','og.png'),{cf:{cacheTtl:3600}});return new Response(r.body,{status:r.status,headers:{'content-type':'image/png','cache-control':'public, max-age=3600'}})}
     if(u.pathname!=='/'&&u.pathname!=='/index.html')return Response.redirect(u.origin+'/',302);
