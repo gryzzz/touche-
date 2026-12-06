@@ -699,7 +699,7 @@ body.inMenu #petals{display:block}
    <div class="hc"><i style="background:#8a4bf0">◎</i><b>Portail</b><p>Un tourbillon par carte : il t'emmène au sommet. Après usage, il disparaît 12 secondes.</p></div>
    <div class="hc"><i style="background:#ff7a1a">⟋</i><b>Rampes</b><p>Sur une pente, lâche les touches et tu glisses. Les flèches montrent le sens.</p></div>
    <div class="hc"><i style="background:#c2401a">≈</i><b>Lave (Volcan)</b><p>Toutes les 30 secondes la lave monte. Si tu la touches, tu es projeté en l'air et sonné.</p></div>
-   <div class="hc"><i style="background:#18c3c9">▣</i><b>Murs et sol</b><p>La carte est fermée : impossible de tomber. « Descendre » traverse les plateformes, pas le sol.</p></div>
+   <div class="hc"><i style="background:#18c3c9">▣</i><b>Murs et sol</b><p>La carte est fermée : impossible de tomber. « Descendre » traverse les plateformes, pas le sol. En l'air, maintiens-le pour tomber plus vite.</p></div>
    <div class="hc"><i style="background:#e63946">⌒</i><b>Pièges</b><p>Trampolines qui t'envoient en l'air, plateformes mobiles qui te portent, plateformes fragiles qui s'effondrent puis reviennent.</p></div>
    <div class="hc"><i style="background:#23b35b">✎</i><b>Éditeur</b><p>Crée tes propres cartes : plateformes, rampes, pièges, portails et départs, puis teste-les tout de suite.</p></div>
    <div class="hc"><i style="background:#3a3a4a">⚙</i><b>Contre l'ordi</b><p>Facile, Moyen, Difficile ou Hardcore. Active « Voir comment pense l'ordi » dans les Options pour voir ses hitbox et ses chemins.</p></div>
@@ -1093,6 +1093,7 @@ jpDefs();
 // ---- nouveautés des planches : lotus mobiles et éventails à vent ----
 const NEWT={desert:{lot:[560,690],fans:[[460,1250],[W-460,1250]]},snow:{lot:[510,520],fans:[[180,540],[W-180,540]]},city:{lot:[420,510],fans:[[1040,FLOOR],[1520,FLOOR]]},
  jungle:{lot:[420,510],fans:[[960,FLOOR],[1600,FLOOR]]},volcano:{lot:[520,500],fans:[[870,FLOOR],[1690,FLOOR]]},temple:{lot:[450,800],fans:[[1015,FLOOR],[1545,FLOOR]]}};
+{const m=MAPS.snow;if(m&&m.kinds){for(const sg of[[330,630,440,630],[W-440,630,W-330,630]]){m.segs.push(sg);m.kinds[sg.join(',')]='stone'}}}
 for(const[id,n]of Object.entries(NEWT)){const m=MAPS[id];if(!m)continue;m.traps=m.traps||[];const[x,y]=n.lot;
  for(const lx of[x,W-x])m.traps.push({type:'move',lotus:true,x1:lx,y1:y-55,x2:lx,y2:y+55,w:120,per:4.6});
  for(const[fx,fy]of n.fans)m.traps.push({type:'fan',x:fx,y:fy,h:fy===FLOOR?500:440,w:150})}
@@ -1374,7 +1375,7 @@ function step(p,inp,dt,ctl){
  p.vx=Math.max(-720,Math.min(720,p.vx));
  if(ctl&&p.stun<=0&&inp.j&&(p.on||p.coy>0)){p.vy=-JV*(p.boost>0?1.08:1);p.on=false;p.coy=0;p.sq=.7;burst(p.x+21,p.y+46,map.dust,5,120,20,300);if(mode==='play'&&!p.bot)beep(520,.09,'square',.04,780)}
  if(ctl&&inp.d&&p.on&&p.seg!==GROUND){p.drop=.22;p.on=false;p.seg=null}
- p.vy+=G*dt*(p.vy<0&&!inp.jh?1.9:1);p.vy=Math.min(p.vy,1300);
+ const ff=ctl&&!p.on&&inp.d&&p.drop<=0&&p.stun<=0;p.ff=ff;p.vy+=G*dt*(p.vy<0&&!inp.jh?1.9:1)*(ff?2.6:1);if(ff&&p.vy<560)p.vy=Math.min(560,p.vy+G*dt*3);p.vy=Math.min(p.vy,ff?1750:1300);if(ff&&Math.random()<.5)parts.push({x:p.x+21+rnd(-10,10),y:p.y+4,vx:rnd(-20,20),vy:-120,life:.25,c:'rgba(255,255,255,.7)',r:2.5,g:0});
  const pcx=p.x+p.w/2,pfy=p.y+p.h,was=p.on,ps=p.seg,ox0=p.x,oy0=p.y;
  p.x+=p.vx*dt;p.y+=p.vy*dt;p.on=false;p.seg=null;
  if(p.x<WALL){p.x=WALL;p.vx=Math.max(0,p.vx)}
@@ -2916,6 +2917,25 @@ function styPlank(m,s,kd){if(s===GROUND)return;const L=s[2]-s[0],k=(s[3]-s[1])/L
   if(['jungle','temple','desert'].includes(m.id)){for(let x=s[0]+8;x<s[2]-8;x+=11+prand(x)*16){const y=yat(x);X.fillStyle=prand(x+1)<.5?'#3f8a3a':'#5ab04a';X.beginPath();X.ellipse(x,y+1,4+prand(x)*4,2.4,0,0,7);X.fill();if(prand(x+3)<.3){X.fillStyle='#2f6a2a';X.fillRect(x,y+2,1.5,6+prand(x)*8)}}}}
  if(m.id==='snow'&&kd!=='rail'){X.fillStyle='rgba(210,235,255,.5)';for(let x=s[0]+10;x<s[2]-10;x+=17){const y=yat(x);X.fillRect(x+prand(x)*8,y+4+prand(x+2)*12,2,2)}}
  X.restore()}
+
+// ---- supports logiques : poteaux sous les plateformes qui flottent ----
+const SUPK=['deck','stone','metal','rock','beam','bamboo','wallcap'];
+function supInit(m){const out=[];const S=m.segs.filter(s=>s!==GROUND);const kd=s=>(m.kinds||{})[s.join(',')]||'?';
+ const below=(x,y)=>{let b=FLOOR;for(const s of S){if(x<Math.min(s[0],s[2])+4||x>Math.max(s[0],s[2])-4)continue;const sy=surf(s,x);if(sy>y+30&&sy<b)b=sy}return b};
+ for(const s of S){const k=kd(s);if(!(SUPK.includes(k)||(m.id==='temple'&&k==='?')))continue;if(Math.abs(s[3]-s[1])>60)continue;const w=Math.abs(s[2]-s[0]);
+  const xs=w>300?[s[0]+16,(s[0]+s[2])/2,s[2]-16]:[s[0]+16,s[2]-16];const posts=xs.map(x=>{const y=surf(s,x)+20,b=below(x,y);return[x,y,b]}).filter(p=>p[2]-p[1]>26);if(posts.length)out.push({k,posts})}
+ m.sup=out}
+function drawSupports(m){if(!isJP(m))return;if(!m.sup)supInit(m);const st=m.id==='city'?'metal':m.id==='jungle'?'bamboo':'wood';
+ const C={wood:['#2a1810','#6a3e24','#4a2a18'],metal:['#1a1a2a','#5a5f78','#33364a'],bamboo:['#2f5a22','#8ac05a','#4a7e30']}[st];
+ for(const g of m.sup){const P=g.posts;
+  for(const[x,y,b]of P){const gr=X.createLinearGradient(x-6,0,x+6,0);gr.addColorStop(0,C[0]);gr.addColorStop(.45,C[1]);gr.addColorStop(1,C[0]);X.fillStyle=gr;
+   if(st==='metal'){X.fillRect(x-5,y,3,b-y);X.fillRect(x+2,y,3,b-y);X.strokeStyle=C[2];X.lineWidth=1.6;X.beginPath();for(let yy=y;yy<b-14;yy+=18){X.moveTo(x-4,yy);X.lineTo(x+4,yy+18);X.moveTo(x+4,yy);X.lineTo(x-4,yy+18)}X.stroke()}
+   else{X.fillRect(x-5.5,y,11,b-y);if(st==='bamboo'){X.fillStyle=C[2];for(let yy=y+30;yy<b;yy+=46)X.fillRect(x-6.5,yy,13,3)}else{X.fillStyle='rgba(0,0,0,.25)';X.fillRect(x+2,y,3.5,b-y)}}
+   X.fillStyle=C[0];X.fillRect(x-9,b-6,18,6)}
+  // contreventement entre deux poteaux voisins
+  for(let i=0;i<P.length-1;i++){const[a1,y1,b1]=P[i],[a2,y2,b2]=P[i+1];const bot=Math.min(b1,b2),top=Math.max(y1,y2);if(bot-top<40)continue;X.strokeStyle=C[2];X.lineWidth=st==='metal'?2.4:4;X.lineCap='round';
+   for(let yy=top;yy<bot-30;yy+=Math.min(140,bot-top)){const y2b=Math.min(bot-6,yy+Math.min(140,bot-top));X.beginPath();X.moveTo(a1+5,yy+6);X.lineTo(a2-5,y2b);X.moveTo(a2-5,yy+6);X.lineTo(a1+5,y2b);X.stroke()}
+   X.fillStyle=C[2];X.fillRect(a1,top+4,a2-a1,5)}}}
 function styRail(m,s,kd){const S=STY[m.id];if(!S||!S.rail||!['deck','beam'].includes(kd)||Math.abs(s[3]-s[1])>1||s[2]-s[0]<150||s===GROUND)return;const [c1,c2]=S.rail,y=s[1],x0=s[0]+26,x1=s[2]-26;
  X.save();X.fillStyle=c1;for(let x=x0;x<=x1;x+=36){X.fillRect(x-2,y-13,4,13);X.fillStyle=c2;X.fillRect(x-2.5,y-15,5,3);X.fillStyle=c1}
  X.fillRect(x0-2,y-13,x1-x0+4,3.5);X.fillStyle=c2;X.globalAlpha=.8;X.fillRect(x0-2,y-13,x1-x0+4,1.2);X.restore()}
@@ -3069,7 +3089,7 @@ function drawLit(fx,fy,fn){if(!isJP(map)){fn(fx,fy);return}
  LOX.fillStyle=g;LOX.fillRect(0,0,px,px);LOX.globalCompositeOperation='source-over';
  X.drawImage(LOC,fx-110,fy-150,S,S)}
 
-function scene(m,t){DM=m;back(m,t);if(isJP(m))styGrade(m);lifeSky(m,t);for(const d of m.deco)deco(d[0],d[1],d[2],d[3],t);if(isJP(m))styGround(m,t);plats(m,t);lifeScene(m,t);drawTraps(m,t);styTorii(m,t);portals(m,t);
+function scene(m,t){DM=m;back(m,t);if(isJP(m))styGrade(m);lifeSky(m,t);drawSupports(m);for(const d of m.deco)deco(d[0],d[1],d[2],d[3],t);if(isJP(m))styGround(m,t);plats(m,t);lifeScene(m,t);drawTraps(m,t);styTorii(m,t);portals(m,t);
  if(m.id==='snow'){X.fillStyle='rgba(255,255,255,.85)';for(const f of m.flakes){const y=(f[1]+t*f[3])%(H+20)-10,x=f[0]+Math.sin(t+f[2]*3)*14;circ(x,y,f[2])}}}
 function ambient(m,t){
  if(m.id==='temple')templeAmb(m,t);else if(JPM[m.id]&&m.kinds){JPM[m.id].amb(m,t);return}
