@@ -2,7 +2,7 @@ const ACC_HATS=['none','crown','kasa','oni','cat','kabuto','halo','flower'],ACC_
 const hexOk=c=>typeof c==='string'&&/^#[0-9a-fA-F]{6}$/.test(c);
 function cleanData(d,old){d=d&&typeof d==='object'?d:{};const o=old||{};const r={
  col:hexOk(d.col)?d.col:(o.col||'#2f7cf6'),
- look:{hat:ACC_HATS.includes(d.look&&d.look.hat)?d.look.hat:'none',band:hexOk(d.look&&d.look.band)?d.look.band:'#ffffff',cape:hexOk(d.look&&d.look.cape)?d.look.cape:'',trail:ACC_TRAILS.includes(d.look&&d.look.trail)?d.look.trail:'none',win:ACC_WINS.includes(d.look&&d.look.win)?d.look.win:'dance'},
+ look:{hat:ACC_HATS.includes(d.look&&d.look.hat)?d.look.hat:'none',band:hexOk(d.look&&d.look.band)?d.look.band:'#ffffff',cape:hexOk(d.look&&d.look.cape)?d.look.cape:'',trail:ACC_TRAILS.includes(d.look&&d.look.trail)?d.look.trail:'none',win:ACC_WINS.includes(d.look&&d.look.win)?d.look.win:'dance',bp:['none','flames','stars','waves','sakura','stripes','kanji'].includes(d.look&&d.look.bp)?d.look.bp:'none'},
  ph:typeof d.ph==='string'?d.ph.replace(/[\u0000-\u001f<>]/g,'').slice(0,24):'',
  fin:typeof d.fin==='string'&&/^[a-z]{2,12}$/.test(d.fin)?d.fin:'random',
  pm:typeof d.pm==='string'&&/^[a-z0-9]{2,16}$/.test(d.pm)?d.pm:'random',
