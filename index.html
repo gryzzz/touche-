@@ -1098,7 +1098,12 @@ function buildNav(m,S=m.segs,rt){
   else if(dx<=40&&Math.abs(up)<=30)m.nav[a].push({a,b,type:'walk',tx,lx,dx,cost:dx+20})
   else if(dx<=320)m.nav[a].push({a,b,type:'jump',tx,lx,dx,cost:dx+Math.abs(up)*.4+70});
  }));
+ const fans=(rt||[]).filter(o=>o.type==='fan'),offFan=(x,B)=>{for(const o of fans){const hw=o.w/2+34;if(Math.abs(x-o.x)<hw&&surf(B,x)>o.y-o.h-40){const L=o.x-hw,R=o.x+hw,cand=[L,R].filter(v=>v>=B[0]+20&&v<=B[2]-20);if(cand.length)return cand.reduce((u,v)=>Math.abs(v-x)<Math.abs(u-x)?v:u)}}return x};
+ const trs=(rt||[]).filter(o=>o.type==='tramp'),offTr=(x,B)=>{for(const o of trs){if(Math.abs(x-o.x)<70&&Math.abs(surf(B,o.x)-o.y)<8){const cand=[o.x-80,o.x+80].filter(v=>v>=B[0]+20&&v<=B[2]-20);if(cand.length)return cand.reduce((u,v)=>Math.abs(v-x)<Math.abs(u-x)?v:u)}}return x},off=(x,B)=>offTr(offFan(x,B),B);
+ m.nav.forEach(L=>L.forEach(e=>{if(e.type==='tramp'||e.type==='fan')return;e.lx=off(e.lx,S[e.b]);if(e.type!=='drop')e.tx=off(e.tx,S[e.a]);else e.tx=e.lx=off(e.lx,S[e.b])}));
  m.portals.forEach((pr,n)=>pr.forEach(([px,py],j)=>{const a=segUnder(m,px,py),b=segUnder(m,pr[1-j][0],pr[1-j][1]);if(a>=0&&b>=0&&a!==b)m.nav[a].push({a,b,type:'portal',tx:px,lx:pr[1-j][0],dx:0,cost:260,n})}));
+ for(const o of rt||[]){if(o.type!=='fan')continue;const a=S.findIndex(s=>o.x>=s[0]&&o.x<=s[2]&&Math.abs(surf(s,o.x)-o.y)<10);if(a<0)continue;
+  S.forEach((B,b)=>{if(b===a||B.dyn)return;const lx=Math.max(B[0]+26,Math.min(B[2]-26,o.x)),yb=surf(B,lx),up=o.y-yb,dx=Math.abs(lx-o.x);if(up>110&&up<o.h+200&&dx<280)m.nav[a].push({a,b,type:'fan',tx:o.x,lx,dx,cost:up*.3+dx+90,fan:o})})}
  for(const o of rt||[]){if(o.type!=='tramp')continue;const a=S.findIndex(s=>o.x>=s[0]&&o.x<=s[2]&&Math.abs(surf(s,o.x)-o.y)<6);if(a<0)continue;
   S.forEach((B,b)=>{if(b===a)return;const lx=Math.max(B[0]+26,Math.min(B[2]-26,o.x)),yb=surf(B,lx),up=o.y-yb,dx=Math.abs(lx-o.x);if(up>150&&up<470&&dx<320)m.nav[a].push({a,b,type:'tramp',tx:o.x,lx,dx,cost:up*.35+dx+80})})}
 }
@@ -1376,9 +1381,14 @@ function botInp(p,dt){
  if(p.sup>=1&&p.stun<=0&&(sm>=1||Math.random()<dt)&&((!me&&dist<(sm>=3?320:260))||(me&&dist<(sm>=3?700:450)&&dist>100&&Math.abs(o.y-p.y)<(sm>=3?300:120)))){inp.s=true;a.act='SUPER !'}
  if(p.stun>0){a.act='sonné';return inp}
  if(!p.on){a.act='en l\'air';
-  if(me&&sm>=2&&dist<560){const tr=track(o,30);let bx=tr[0][0],bd=1e9;for(let i=0;i<tr.length;i++){const ex=cx+p.vx*i/60,ey=p.y+46+(p.vy*i/60+.5*G*(i/60)**2),d=Math.hypot(tr[i][0]-ex,tr[i][1]-ey);if(d<bd){bd=d;bx=tr[i][0]}}mvAir(bx);a.act='plonge sur toi'}
+  if(me&&p.fanT>0&&dist<420){mvAir(ocx+o.vx*.15);a.act='te rattrape dans l\'éventail';return inp}
+  if(p.fanT>0&&!(a.fan&&Math.abs(cx-a.fan.tx)<a.fan.fan.w/2+10)){const f=(map.rt||[]).find(o=>o.type==='fan'&&Math.abs(cx-o.x)<o.w/2+6);if(f){const want=a.fan?a.fan.tx:a.air!=null?a.air:(me?ocx:cx+(cx<ocx?-300:300)),side=want<f.x?-1:1;mvAir(f.x+side*(f.w/2+60));a.act='sort de l\'éventail';return inp}}
+  if(a.fan){const e=a.fan,ty=surf(S[e.b],e.lx);const fy=p.y+46,extra=p.vy<0&&Math.abs(cx-e.tx)>e.fan.w/2?p.vy*p.vy/(2*G):0;if(p.vy<0&&fy-Math.min(260,p.vy*p.vy/(2*G))>ty-30&&fy>ty-40){mvAir(e.tx);a.act='monte avec l\'éventail';return inp}mvAir(e.lx);a.act='saute de l\'éventail';return inp}
+  if(a.lot){mvAir(a.lot.cx);a.act='saute sur le lotus';return inp}
+  if(p.fanT>0){const f=(map.rt||[]).find(o=>o.type==='fan'&&Math.abs(cx-o.x)<o.w/2+6);if(f){const want=a.air!=null?a.air:(me?ocx:cx+(cx<ocx?-300:300)),side=want<f.x?-1:1;mvAir(f.x+side*(f.w/2+60));a.act='sort de l\'éventail';return inp}}
+  if(me&&sm>=2&&dist<560&&!(a.air!=null&&o.y<p.y-60)){const tr=track(o,30);let bx=tr[0][0],bd=1e9;for(let i=0;i<tr.length;i++){const ex=cx+p.vx*i/60,ey=p.y+46+(p.vy*i/60+.5*G*(i/60)**2),d=Math.hypot(tr[i][0]-ex,tr[i][1]-ey);if(d<bd){bd=d;bx=tr[i][0]}}mvAir(bx);a.act='plonge sur toi'}
   else if(a.air!=null)mvAir(a.air);else mvAir(a.pred?a.pred.x:ocx);return inp}
- a.air=null;a.hop=false;
+ a.air=null;a.hop=false;a.fan=null;a.lot=null;
  let cs=S.indexOf(p.seg);a.onMove=false;
  if(cs<0&&p.seg){a.onMove=true;let best=-1,bd=1e9;S.forEach((s,i)=>{const sx=Math.max(s[0],Math.min(s[2],cx)),d=Math.abs(sx-cx)+Math.abs(surf(s,sx)-(p.y+46))*1.5;if(d<bd){bd=d;best=i}});cs=best}
  if(cs!==a.last){a.last=cs;a.stuck=0;a.edge=null;a.re=0}else a.stuck+=dt;
@@ -1388,6 +1398,10 @@ function botInp(p,dt){
  const waiting=/attend|intercepte/.test(a.state||'');
  if(a.hist.length>=12&&!waiting&&!(sameSegOf(p,o)&&me)){const mn=Math.min(...a.hist),mx=Math.max(...a.hist);
   if(mx-mn<110&&a.edge&&cs>=0){a.ban[a.edge.a+'-'+a.edge.b+'-'+a.edge.type]=T+6;a.hist=[];a.re=0;a.back=false;inp.j=true;mv(a.edge.lx);a.act='anti-blocage : change de chemin';return inp}}
+ if(me&&o.on&&o.seg&&o.seg.dyn&&o.seg.trap){const L=o.seg.trap,fy=p.y+46;const fut=tt=>{const u=(1-Math.cos((MT+tt)/L.per*6.283))/2;return{x:L.x1+(L.x2-L.x1)*u,y:L.y1+(L.y2-L.y1)*u}};const q=fut(.38),up=fy-q.y;
+  if(up>-40&&up<175&&Math.abs(q.x-cx)<300){inp.j=true;a.lot={get cx(){return fut(0).x}};a.act='saute sur le lotus';return inp}}
+ // chien de garde : le chat ne se rapproche plus -> change d'approche
+ if(me){a.pw=(a.pw||0)+dt;if(a.pd==null||dist<a.pd-90){a.pd=dist;a.pw=0}if(a.pw>3.2&&dist>160){a.pw=0;a.pd=null;a.banG=a.banG||{};if(a.goal>=0)a.banG[a.goal]=T+3.5;if(a.edge)a.ban[a.edge.a+'-'+a.edge.b+'-'+a.edge.type]=T+5;a.re=0;a.act='change d\'approche'}}
  const danger=lavaDanger(),bad=danger?(i=>!segSafe(S[i])):null;
  const sameSeg=sameSegOf(p,o);
  // ---- réflexes ----
@@ -1411,13 +1425,17 @@ function botInp(p,dt){
   const r=dij(map,cs,D,bad,a.ban);
   let goal;
   if(me){
-   const os=o.on?S.indexOf(o.seg):segUnder(map,ocx,o.y+46);
-   goal=a.pred&&a.pred.seg>=0?a.pred.seg:os;if(goal<0)goal=a.goal;
+   let os=o.on?S.indexOf(o.seg):segUnder(map,ocx,o.y+46);
+   if(!o.on){const f=(map.rt||[]).find(q=>q.type==='fan'&&Math.abs(ocx-q.x)<q.w/2+20&&o.y+46<q.y&&o.y+46>q.y-q.h-320);if(f){const fb=S.findIndex(q=>f.x>=q[0]&&f.x<=q[2]&&Math.abs(surf(q,f.x)-f.y)<10);if(fb>=0){os=fb;a.pred=null;a.state='te suit dans l\'éventail'}}}
+   if(os<0){let bb=-1,bc=1e9;S.forEach((s,i)=>{if(s.dyn||r.d[i]>=1e9)return;const sx=Math.max(s[0],Math.min(s[2],ocx)),sy=surf(s,sx),dy=sy-(o.y+46),c=Math.abs(sx-ocx)+(dy<-20?Math.abs(dy)*3:Math.max(0,dy-170)*2)+r.d[i]*.15;if(c<bc){bc=c;bb=i}});os=bb}
+   goal=a.pred&&a.pred.seg>=0&&!(S[a.pred.seg]||{}).dyn?a.pred.seg:os;if(goal<0)goal=a.goal;
+   if(goal>=0&&r.d[goal]>=1e9){let bb=-1,bc=1e9;S.forEach((s,i)=>{if(r.d[i]>=1e9)return;const sx=Math.max(s[0],Math.min(s[2],ocx)),c=Math.hypot(sx-ocx,surf(s,sx)-(o.y+46))+r.d[i]*.1;if(c<bc){bc=c;bb=i}});goal=bb}
+   if((a.banG||{})[goal]>T){let bb=-1,bc=1e9;S.forEach((s,i)=>{if(i===goal||r.d[i]>=1e9||(a.banG||{})[i]>T)return;const sx=Math.max(s[0],Math.min(s[2],ocx)),c=Math.hypot(sx-ocx,surf(s,sx)-(o.y+46))+r.d[i]*.2;if(c<bc){bc=c;bb=i}});if(bb>=0)goal=bb}
    a.state=a.pred?'chasse (prédit ton atterrissage)':'chasse';
    if(sm>=2&&os>=0){
     // anticipe le portail ou le trampoline que tu vas prendre
-    let ant=-1;map.portals.forEach((pr,n)=>{if(map.pcd[n]>0)return;pr.forEach(([x,y],j)=>{if(Math.hypot(x-ocx,y-o.y)<260&&Math.sign(x-ocx)===Math.sign(o.vx||x-ocx)){const b=segUnder(map,pr[1-j][0],pr[1-j][1]);if(b>=0)ant=b}})});
-    for(const t of map.rt||[])if(t.type==='tramp'&&Math.abs(t.x-ocx)<200&&Math.sign(t.x-ocx)===Math.sign(o.vx||1)){const es=(map.nav[os]||[]).filter(e=>e.type==='tramp');if(es.length){ant=es.reduce((u,v)=>surf(S[v.b],v.lx)<surf(S[u.b],u.lx)?v:u).b}}
+    let ant=-1;map.portals.forEach((pr,n)=>{if(map.pcd[n]>0)return;pr.forEach(([x,y],j)=>{if(Math.abs(o.vx)>140&&Math.abs(x-ocx)>20&&Math.hypot(x-ocx,y-o.y)<260&&Math.sign(x-ocx)===Math.sign(o.vx)){const b=segUnder(map,pr[1-j][0],pr[1-j][1]);if(b>=0)ant=b}})});
+    for(const t of map.rt||[])if(t.type==='tramp'&&Math.abs(o.vx)>140&&Math.abs(t.x-ocx)>20&&Math.abs(t.x-ocx)<200&&Math.sign(t.x-ocx)===Math.sign(o.vx)){const es=(map.nav[os]||[]).filter(e=>e.type==='tramp');if(es.length){ant=es.reduce((u,v)=>surf(S[v.b],v.lx)<surf(S[u.b],u.lx)?v:u).b}}
     if(ant>=0&&r.d[ant]<1e9){goal=ant;a.state='anticipe ton portail / trampoline'}
     // coupe la route vers la plateforme suivante
     else if(o.on&&Math.abs(o.vx)>250){const ob=S[os],dirO=Math.sign(o.vx),edgeX=dirO>0?ob[2]:ob[0];
@@ -1458,6 +1476,8 @@ function botInp(p,dt){
   if(!me&&sm>=2&&sameSeg&&Math.sign(dx)===Math.sign(ocx-cx)&&Math.abs(ocx-cx)<Math.abs(dx)&&dist<300){a.re=0;a.gT=0;mv(cx-Math.sign(dx)*200);a.act='ne passe pas par le chat';return inp}
   if(e.type==='portal'){a.act='va au portail';mv(e.tx);if(Math.abs(dx)<30&&map.portals[e.n][0][1]<p.y-40)inp.j=true;return inp}
   if(e.type==='tramp'){a.act='va au trampoline';mv(e.tx);a.air=e.lx;return inp}
+  if(e.type==='fan'){a.act='va à l\'éventail';mv(e.tx);a.fan=e;return inp}
+  if(e.type==='drop'){const B=S[e.b];if(cx>B[0]+22&&cx<B[2]-22&&!p.seg.dyn){let ax=Math.max(B[0]+30,Math.min(B[2]-30,me?ocx:e.lx));for(const t of map.rt||[])if((t.type==='tramp'&&Math.abs(ax-t.x)<70)||(t.type==='fan'&&Math.abs(ax-t.x)<t.w/2+30))ax=t.x+(ax<t.x?-1:1)*(t.type==='fan'?t.w/2+40:80);a.act='descend à travers';inp.d=true;a.air=ax;return inp}}
   if(Math.abs(dx)>tol){a.act='va au bord ('+({jump:'saut',drop:'descente',walk:'marche'}[e.type])+')';mv(e.tx);
    if(sm>=1&&e.type==='jump'&&e.dx<60&&Math.abs(dx)<70&&Math.abs(p.vx)>280&&Math.sign(p.vx)===Math.sign(dx)&&up>40){inp.j=true;a.air=e.lx;a.act='saute en courant'}
    return inp}
@@ -1476,7 +1496,7 @@ function step(p,inp,dt,ctl){
  if(p.bub){p.bub.life-=dt;if(p.bub.life<=0)p.bub=null}
  if(p.on&&p.seg&&p.seg.dyn){p.x+=p.seg.dx;p.y+=p.seg.dy}
  let dir=0;if(ctl&&p.stun<=0)dir=(inp.r?1:0)-(inp.l?1:0);
- p.skid=Math.max(0,(p.skid||0)-dt);p.flip=Math.max(0,(p.flip||0)-dt);p.taunt=Math.max(0,(p.taunt||0)-dt);p.tcd=(p.tcd||0)-dt;
+ p.fanT=(p.fanT||0)-dt;p.skid=Math.max(0,(p.skid||0)-dt);p.flip=Math.max(0,(p.flip||0)-dt);p.taunt=Math.max(0,(p.taunt||0)-dt);p.tcd=(p.tcd||0)-dt;
  if(dir&&p.on&&Math.sign(p.vx)===-dir&&Math.abs(p.vx)>300){if(p.skid<=0&&Math.abs(p.vx)>380)for(let k=0;k<6;k++)parts.push({x:p.x+21+Math.sign(p.vx)*12,y:p.y+44,vx:p.vx*.35+rnd(-60,60),vy:rnd(-200,-60),life:.4,c:k%2?map.dust:'#fff3c4',r:rnd(2,4),g:700,k:k%2?null:'spark'});p.skid=.14}
  if(dir||!p.on||p.stun>0)p.taunt=0;
  if(ctl&&!p.bot&&inp.d&&p.on&&p.seg===GROUND&&!dir&&Math.abs(p.vx)<60&&p.tcd<=0&&mode==='play'){p.taunt=1.2;p.tcd=2.4;say(p,chat===p.i?['Viens là !','Je te vois !','Cours toujours !']:['Attrape-moi !','Trop lent !','Même pas peur !'],true)}
